@@ -21,8 +21,8 @@
 * Эффект «нервозности» (дрожания) при резком движении мыши.
 * Смена цвета, фона и наборов символов (`ASCII`, бинарный код `0/1`, блоки).
 
-*<img width="1913" height="892" alt="image" src="https://github.com/user-attachments/assets/a7da4a1a-e3bc-43a8-9602-7f4b48108f34" />
-*
+<img width="1913" height="892" alt="image" src="https://github.com/user-attachments/assets/a7da4a1a-e3bc-43a8-9602-7f4b48108f34" />
+
 
 ---
 
@@ -32,8 +32,8 @@
 * В текстуру радужки вплетается пользовательский текст/никнейм (по умолчанию стоит `werbot`, при смене в настройках динамически меняются и символы в глазу, и заголовки окон).
 * Добавлена 3D-проекция сферы с радиальными волокнами и двойным бликом.
 
-*<img width="1913" height="855" alt="image" src="https://github.com/user-attachments/assets/0f0eba95-1710-45a9-829c-03170809db8d" />
-*
+<img width="1913" height="855" alt="image" src="https://github.com/user-attachments/assets/0f0eba95-1710-45a9-829c-03170809db8d" />
+
 
 ---
 
@@ -43,8 +43,8 @@
 * **Реакция зрачка:** зрачок живым рефлексом сужается при приближении курсора.
 * **Прозрачный фон и глитчи:** полупрозрачные стеклянные окна (`backdrop-filter`) поверх твоих обоев, хроматические RGB-разрывы и кнопка сохранения расстановки окон в готовый HTML-файл.
 
-*<img width="1916" height="880" alt="image" src="https://github.com/user-attachments/assets/439370df-0d94-4407-b206-b2a9b9619cb8" />
-*
+<img width="1916" height="880" alt="image" src="https://github.com/user-attachments/assets/439370df-0d94-4407-b206-b2a9b9619cb8" />
+
 
 ---
 
@@ -54,8 +54,8 @@
 * Добавлены микросаккады (быстрые микродвижения живого глаза).
 * Реакция на звук через Web Audio API (пульсация зрачка и вспышки радужки в такт басам) + скрытие интерфейса по клавише `H`.
 
-*<img width="1917" height="834" alt="image" src="https://github.com/user-attachments/assets/5a1500b5-59de-4dd2-a29c-affe40cf9dd0" />
-*
+<img width="1917" height="834" alt="image" src="https://github.com/user-attachments/assets/5a1500b5-59de-4dd2-a29c-affe40cf9dd0" />
+
 
 ---
 
@@ -66,8 +66,8 @@
 * **Удобное управление:** все выпадающие списки заменены на надёжные кнопки-переключатели, интерфейс скрывается по **тройному клику** в любом месте экрана.
 * **Нативный звук:** поддержка системного звука для движков обоев (`Sucrose` / `Wallpaper Engine`) и выбора аудиоканала (включая виртуальные линии `Voicemeeter`).
 
-*<img width="1911" height="898" alt="image" src="https://github.com/user-attachments/assets/c26d5ca6-936d-4ff2-9af0-c916a7e666e5" />
-*
+<img width="1911" height="898" alt="image" src="https://github.com/user-attachments/assets/c26d5ca6-936d-4ff2-9af0-c916a7e666e5" />
+
 
 ---
 
