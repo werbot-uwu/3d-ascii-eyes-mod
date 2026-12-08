@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>3D Gothic Optic Engine FAST - werbot</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    background-color: transparent;
+    background-size: cover;
+    background-position: center;
+    font-family: 'Consolas', monospace;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+    user-select: none;
+  }
+  .eye-window {
+    position: absolute;
+    background: rgba(4, 7, 12, 0.84);
+    border: 1px solid rgba(0, 200, 255, 0.45);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.7);
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .win-header {
+    height: 22px;
+    background: rgba(0, 160, 220, 0.18);
+    border-bottom: 1px solid rgba(0, 200, 255, 0.25);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0 8px;
+    cursor: grab;
+    font-size: 11px;
+    color: #7ee0ff;
+  }
+  .win-close { cursor: pointer; font-weight: bold; padding: 0 4px; }
+  .win-close:hover { color: #ff4d4d; }
+  canvas.eye-gl { display: block; }
+  #ui-layer { transition: opacity 0.2s; }
+  #ui-layer.hidden { opacity: 0; pointer-events: none; }
+  #toggle-btn {
+    position: fixed; top: 14px; right: 14px;
+    background: rgba(8, 16, 26, 0.9); color: #7ee0ff;
+    border: 1px solid rgba(0, 200, 255, 0.5);
+    padding: 6px 12px; cursor: pointer; font-family: inherit;
+    font-size: 12px; border-radius: 4px; z-index: 9999;
+  }
+  #controls {
+    position: fixed; top: 48px; right: 14px;
+    background: rgba(6, 12, 20, 0.96);
+    border: 1px solid rgba(0, 200, 255, 0.5);
+    padding: 12px; border-radius: 6px; display: none;
+    flex-direction: column; gap: 7px; color: #cdefff;
+    font-size: 12px; width: 290px; z-index: 9999;
+  }
+  .control-group { display: flex; flex-direction: column; gap: 3px; }
+  label { display: flex; justify-content: space-between; }
+  input, button.action-btn {
+    width: 100%; background: rgba(14, 24, 38, 0.95); color: #fff;
+    border: 1px solid #284b66; padding: 5px 7px; border-radius: 3px;
+    font-family: inherit; font-size: 12px; text-align: left;
+  }
+  button.action-btn { background: rgba(0, 170, 240, 0.22); cursor: pointer; text-align: center; }
+  button.action-btn:hover { background: rgba(0, 170, 240, 0.42); }
+  #saveStatus { font-size: 11px; color: #5ef29c; text-align: center; display: none; }
+</style>
+</head>
+<body>
+<div id="ui-layer">
+  <button id="toggle-btn">⚙ Настройки (3x клик — скрыть)</button>
+  <div id="controls">
+    <div class="control-group"><label>FPS: <span id="fpsCounter" style="color:#5ef29c">60</span> | Оттенок: <span id="hueVal">198</span>°</label><input type="range" id="hueSlider" min="0" max="360" value="198"></div>
+    <div class="control-group"><label>Прозрачность окон: <span id="alphaVal">84</span>%</label><input type="range" id="alphaSlider" min="20" max="98" value="84"></div>
+    <div class="control-group"><label>Моргание: <span id="blinkVal">4.2</span>с</label><input type="range" id="blinkSlider" min="1" max="12" step="0.5" value="4.2"></div>
+    <div class="control-group"><label>Глитчи: <span id="glitchVal">45</span>%</label><input type="range" id="glitchSlider" min="0" max="100" value="45"></div>
+    <button class="action-btn" id="audioCycleBtn">🔊 Звук: Системный (Sucrose/WE)</button>
+    <button class="action-btn" id="devCycleBtn" style="display:none">🎙 Канал: По умолчанию</button>
+    <div class="control-group"><label>Чувствительность звука: <span id="audioSensVal">140</span>%</label><input type="range" id="audioSens" min="20" max="350" value="140"></div>
+    <div class="control-group"><label>Ник в радужке</label><input type="text" id="nickInput" value="werbot"></div>
+    <button class="action-btn" id="modeCycleBtn">🪟 Режим: 5 отдельных окошек</button>
+    <button class="action-btn" id="hideUiBtn">👁 Скрыть кнопку (3x клик вернёт)</button>
+    <button class="action-btn" id="bgBtn">🖼 Загрузить свои обои</button>
+    <input type="file" id="bgInput" accept="image/*" style="display:none">
+    <button class="action-btn" id="exportBtn" style="border-color:#5ef29c;color:#5ef29c">💾 Сохранить в код навсегда</button>
+    <div id="saveStatus">Сохранено! Файл скачан и скопирован.</div>
+    <button class="action-btn" id="resetPosBtn">↺ Сбросить всё</button>
+  </div>
+</div>
+<div id="workspace"></div>
+<script>
+const ws = document.getElementById('workspace');
+const uiLayer = document.getElementById('ui-layer');
+const btn = document.getElementById('toggle-btn');
+const ctrl = document.getElementById('controls');
+const audioCycleBtn = document.getElementById('audioCycleBtn');
+const devCycleBtn = document.getElementById('devCycleBtn');
+const modeCycleBtn = document.getElementById('modeCycleBtn');
+const STOREKEY = 'werbot_gothic_fast_v1';
+
+const EMBEDDEDCFG = /*PRESETSTART*/null/*PRESETEND*/;
+const defaultCfg = { hue: 198, alpha: 0.84, glitch: 0.45, nick: "werbot", blink: 4200, mode: "5", audio: "system", devIdx: 0, sens: 1.4, positions: {}, closed: {}, bg: "" };
+let cfg = Object.assign({}, defaultCfg, EMBEDDEDCFG || {});
+
+try {
+  const raw = localStorage.getItem(STOREKEY);
+  if (raw && !EMBEDDEDCFG) cfg = Object.assign(cfg, JSON.parse(raw));
+} catch (e) {}
+
+function saveState() {
+  try { localStorage.setItem(STOREKEY, JSON.stringify(cfg)); } catch (e) {}
+}
+
+function toggleUI() {
+  uiLayer.classList.toggle('hidden');
+  ctrl.style.display = 'none';
+}
+document.getElementById('hideUiBtn').onclick = toggleUI;
+
+let clickCount = 0, clickTimer = null;
+window.addEventListener('mousedown', e => {
+  if (e.target.closest('#controls') || e.target.closest('#toggle-btn')) return;
+  clickCount++;
+  clearTimeout(clickTimer);
+  if (clickCount >= 3) { clickCount = 0; toggleUI(); }
+  else { clickTimer = setTimeout(() => { clickCount = 0; }, 450); }
+});
+
+let audioCtx = null, analyser = null, dataArray = null, currentStream = null, audioInputs = [];
+let audioLevel = 0, bassLevel = 0, nativeBass = 0, nativeTotal = 0;
+
+function processRawAudio(arr) {
+  if (!arr || !arr.length) return;
+  let b = 0, t = 0;
+  const len = arr.length;
+  for (let i = 0; i < len; i++) {
+    const v = Math.abs(arr[i]);
+    t += v;
+    if (i < Math.max(4, len >> 3)) b += v;
+  }
+  nativeBass = (b / Math.max(4, len >> 3)) * 2.2;
+  nativeTotal = (t / len) * 2.4;
+}
+
+window.SucroseAudioData = obj => {
+  if (!obj) return;
+  const arr = obj.Data || obj.data || obj;
+  if (Array.isArray(arr) || ArrayBuffer.isView(arr)) processRawAudio(arr);
+};
+window.livelyAudioListener = processRawAudio;
+if (window.wallpaperRegisterAudioListener) window.wallpaperRegisterAudioListener(processRawAudio);
+
+const audioModes = [
+  { id: 'system', label: '🔊 Звук: Системный (Sucrose/WE)' },
+  { id: 'mic', label: '🎙 Звук: Микрофон / Voicemeeter' },
+  { id: 'pulse', label: '💓 Звук: Авто-пульс (тест)' },
+  { id: 'off', label: '🔇 Звук: Выключен' }
+];
+
+function updateAudioBtnText() {
+  const m = audioModes.find(x => x.id === cfg.audio) || audioModes[0];
+  audioCycleBtn.textContent = m.label;
+  devCycleBtn.style.display = cfg.audio === 'mic' ? 'block' : 'none';
+}
+
+async function setupMic() {
+  if (currentStream) { currentStream.getTracks().forEach(t => t.stop()); currentStream = null; }
+  if (cfg.audio !== 'mic') return;
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    audioInputs = devices.filter(d => d.kind === 'audioinput');
+    const dev = audioInputs[cfg.devIdx % Math.max(1, audioInputs.length)];
+    const ac = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+    if (dev && dev.deviceId) ac.deviceId = { exact: dev.deviceId };
+
+    currentStream = await navigator.mediaDevices.getUserMedia({ audio: ac });
+    const devices2 = await navigator.mediaDevices.enumerateDevices();
+    audioInputs = devices2.filter(d => d.kind === 'audioinput');
+    const curDev = audioInputs[cfg.devIdx % Math.max(1, audioInputs.length)];
+    devCycleBtn.textContent = '🎙 Канал: ' + (curDev && curDev.label ? curDev.label.slice(0, 24) : 'По умолчанию');
+
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') await audioCtx.resume();
+    const src = audioCtx.createMediaStreamSource(currentStream);
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 64;
+    src.connect(analyser);
+    dataArray = new Uint8Array(analyser.frequencyBinCount);
+  } catch (err) {
+    devCycleBtn.textContent = '🎙 Нет доступа (переключи на Системный)';
+  }
+}
+
+audioCycleBtn.onclick = () => {
+  const idx = audioModes.findIndex(x => x.id === cfg.audio);
+  cfg.audio = audioModes[(idx + 1) % audioModes.length].id;
+  updateAudioBtnText();
+  saveState();
+  setupMic();
+};
+
+devCycleBtn.onclick = () => {
+  cfg.devIdx = (cfg.devIdx + 1) % Math.max(1, audioInputs.length);
+  saveState();
+  setupMic();
+};
+
+function updateAudio() {
+  if (cfg.audio === 'off') { audioLevel = 0; bassLevel = 0; return; }
+  if (cfg.audio === 'system') {
+    bassLevel = Math.min(1.5, nativeBass * cfg.sens);
+    audioLevel = Math.min(1.5, nativeTotal * cfg.sens);
+    nativeBass *= 0.84; nativeTotal *= 0.84;
+    return;
+  }
+  if (cfg.audio === 'pulse') {
+    const beat = Math.pow(Math.max(0, Math.sin(performance.now() * 0.005)), 6);
+    bassLevel = beat * cfg.sens;
+    audioLevel = (beat * 0.7 + 0.15) * cfg.sens;
+    return;
+  }
+  if (analyser && dataArray) {
+    analyser.getByteFrequencyData(dataArray);
+    let bass = 0, total = 0;
+    for (let i = 0; i < dataArray.length; i++) { total += dataArray[i]; if (i < 4) bass += dataArray[i]; }
+    bassLevel = (bass / (4 * 255)) * cfg.sens * 1.4;
+    audioLevel = (total / (dataArray.length * 255)) * cfg.sens * 1.5;
+  }
+}
+let mx = innerWidth / 2, my = innerHeight / 2, eyes = [];
+
+function updLabels() {
+  document.title = '3D Gothic Optic Engine FAST - ' + cfg.nick;
+  eyes.forEach(e => {
+    if (e.isMain) e.titleEl.textContent = (cfg.mode === "5" ? "gothic_eye_core // " : "3D_GOTHIC_OPTIC // ") + cfg.nick;
+  });
+}
+
+if (cfg.bg) document.body.style.backgroundImage = 'url(' + cfg.bg + ')';
+document.getElementById('hueSlider').value = cfg.hue;
+document.getElementById('hueVal').textContent = cfg.hue;
+document.getElementById('alphaSlider').value = Math.round(cfg.alpha * 100);
+document.getElementById('alphaVal').textContent = Math.round(cfg.alpha * 100);
+document.getElementById('blinkSlider').value = (cfg.blink / 1000).toFixed(1);
+document.getElementById('blinkVal').textContent = (cfg.blink / 1000).toFixed(1);
+document.getElementById('glitchSlider').value = Math.round(cfg.glitch * 100);
+document.getElementById('glitchVal').textContent = Math.round(cfg.glitch * 100);
+document.getElementById('audioSens').value = Math.round(cfg.sens * 100);
+document.getElementById('audioSensVal').textContent = Math.round(cfg.sens * 100);
+document.getElementById('nickInput').value = cfg.nick;
+modeCycleBtn.textContent = cfg.mode === "5" ? "🪟 Режим: 5 отдельных окошек" : "🪟 Режим: 1 крупное окно";
+updateAudioBtnText();
+
+btn.onclick = () => ctrl.style.display = ctrl.style.display === 'flex' ? 'none' : 'flex';
+document.getElementById('hueSlider').oninput = e => { cfg.hue = +e.target.value; document.getElementById('hueVal').textContent = cfg.hue; updStyle(); saveState(); };
+document.getElementById('alphaSlider').oninput = e => { cfg.alpha = +e.target.value / 100; document.getElementById('alphaVal').textContent = e.target.value; updStyle(); saveState(); };
+document.getElementById('blinkSlider').oninput = e => { cfg.blink = parseFloat(e.target.value) * 1000; document.getElementById('blinkVal').textContent = e.target.value; saveState(); };
+document.getElementById('glitchSlider').oninput = e => { cfg.glitch = +e.target.value / 100; document.getElementById('glitchVal').textContent = e.target.value; saveState(); };
+document.getElementById('audioSens').oninput = e => { cfg.sens = +e.target.value / 100; document.getElementById('audioSensVal').textContent = e.target.value; saveState(); };
+document.getElementById('nickInput').oninput = e => { cfg.nick = e.target.value.trim() || "werbot"; updLabels(); saveState(); };
+
+modeCycleBtn.onclick = () => {
+  cfg.mode = cfg.mode === "5" ? "1" : "5";
+  modeCycleBtn.textContent = cfg.mode === "5" ? "🪟 Режим: 5 отдельных окошек" : "🪟 Режим: 1 крупное окно";
+  saveState();
+  init();
+};
+
+document.getElementById('bgBtn').onclick = () => document.getElementById('bgInput').click();
+document.getElementById('bgInput').onchange = e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => { cfg.bg = ev.target.result; document.body.style.backgroundImage = 'url(' + cfg.bg + ')'; saveState(); };
+  reader.readAsDataURL(file);
+};
+
+document.getElementById('exportBtn').onclick = () => {
+  const cleanHtml = '<!DOCTYPE html>\n' + document.documentElement.outerHTML.replace(
+    /\/\*PRESETSTART\*\/[\s\S]*?\/\*PRESETEND\*\//,
+    '/*PRESETSTART*/' + JSON.stringify(cfg) + '/*PRESETEND*/'
+  );
+  try { navigator.clipboard.writeText(cleanHtml); } catch (e) {}
+  const blob = new Blob([cleanHtml], { type: 'text/html;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'werbot_eyes_fast.html';
+  document.body.appendChild(a); a.click(); a.remove();
+  document.getElementById('saveStatus').style.display = 'block';
+};
+
+document.getElementById('resetPosBtn').onclick = () => {
+  try { localStorage.removeItem(STOREKEY); } catch (e) {}
+  cfg = Object.assign({}, defaultCfg, { positions: {}, closed: {}, bg: "" });
+  document.body.style.backgroundImage = '';
+  init();
+};
+
+onmousemove = e => { mx = e.clientX; my = e.clientY; };
+onmousedown = () => { eyes.forEach(e => { e.clickPulse = 1.0; e.glitchTimer = 8; e.blinkT = 0; }); };
+
+function updStyle() {
+  document.querySelectorAll('.eye-window').forEach(w => {
+    w.style.background = 'rgba(4, 7, 12, ' + cfg.alpha + ')';
+    w.style.borderColor = 'hsla(' + cfg.hue + ',100%,58%,0.5)';
+  });
+  document.querySelectorAll('.win-header').forEach(h => {
+    h.style.background = 'hsla(' + cfg.hue + ',100%,45%,0.2)';
+    h.style.color = 'hsl(' + cfg.hue + ',100%,75%)';
+  });
+}
+
+function drag(win, hdr, id) {
+  let d = false, ox = 0, oy = 0;
+  hdr.onmousedown = e => {
+    d = true; ox = e.clientX - win.offsetLeft; oy = e.clientY - win.offsetTop;
+    document.querySelectorAll('.eye-window').forEach(w => w.style.zIndex = 10);
+    win.style.zIndex = 50;
+  };
+  addEventListener('mousemove', e => {
+    if (!d) return;
+    const nx = e.clientX - ox, ny = e.clientY - oy;
+    win.style.left = nx + 'px'; win.style.top = ny + 'px';
+    cfg.positions[id] = { x: nx, y: ny };
+  });
+  addEventListener('mouseup', () => { if (d) { d = false; saveState(); } });
+}
+
+const TEX = 256;
+const irisMap = new Float32Array(TEX * TEX * 2);
+for (let y = 0; y < TEX; y++) {
+  const dv = (y / (TEX - 1)) - 0.5;
+  for (let x = 0; x < TEX; x++) {
+    const du = (x / (TEX - 1)) - 0.5;
+    const rad = Math.hypot(du, dv), ang = Math.atan2(dv, du);
+    const idx = (y * TEX + x) * 2;
+    if (rad < 0.34) {
+      const shards = Math.pow(Math.abs(Math.sin(ang * 7 + 0.35)), 8) * 0.85 + Math.pow(Math.abs(Math.cos(ang * 13 - 0.8)), 10) * 0.7;
+      const rim = Math.exp(-Math.pow(rad - 0.285, 2) / 0.0022) * 0.75;
+      const fibers = 0.45 + 0.55 * Math.abs(Math.sin(ang * 28 + Math.sin(rad * 25) * 1.6));
+      const limbal = rad >= 0.308 ? 0.28 : 1.0;
+      const sl = Math.min(1, shards * 0.75 + rim);
+      irisMap[idx] = Math.max(sl, fibers * 0.85) * limbal;
+      irisMap[idx + 1] = sl > 0.62 ? 1 : 0;
+    } else {
+      const veins = Math.pow(Math.abs(Math.sin(ang * 14 + Math.sin(rad * 22) * 2.2)), 9);
+      const dot = ((Math.sin(x * 12.9898 + y * 78.233) * 43758.54) % 1) > 0.88 ? 0.05 : 0.88;
+      irisMap[idx] = dot;
+      irisMap[idx + 1] = veins > 0.3 ? 2 : 0;
+    }
+  }
+}
+
+function init() {
+  ws.innerHTML = ''; eyes = [];
+  const w = innerWidth, h = innerHeight;
+  const list = cfg.mode === "5" ? [
+    { id: "main", main: true, t: "gothic_eye_core // " + cfg.nick, c: 68, r: 30, cw: 6.5, ch: 10, x: w * 0.32, y: h * 0.29, b: 0 },
+    { id: "n1", main: false, t: "cam_01 // left_up", c: 46, r: 21, cw: 6, ch: 9, x: w * 0.07, y: h * 0.11, b: 1100 },
+    { id: "n2", main: false, t: "cam_02 // right_up", c: 48, r: 22, cw: 6, ch: 9, x: w * 0.64, y: h * 0.13, b: 2400 },
+    { id: "n3", main: false, t: "cam_03 // left_dn", c: 44, r: 20, cw: 6, ch: 9, x: w * 0.10, y: h * 0.62, b: 600 },
+    { id: "n4", main: false, t: "cam_04 // right_dn", c: 50, r: 22, cw: 6, ch: 9, x: w * 0.61, y: h * 0.58, b: 3000 }
+  ] : [{ id: "single", main: true, t: "3D_GOTHIC_OPTIC // " + cfg.nick, c: 104, r: 46, cw: 6.5, ch: 10, x: w * 0.19, y: h * 0.15, b: 0 }];
+
+  list.forEach((p, i) => {
+    if (cfg.closed && cfg.closed[p.id]) return;
+    const savedPos = cfg.positions && cfg.positions[p.id];
+    const startX = savedPos ? savedPos.x : Math.max(10, Math.min(w - 340, p.x));
+    const startY = savedPos ? savedPos.y : Math.max(10, Math.min(h - 220, p.y));
+
+    const win = document.createElement('div'); win.className = 'eye-window';
+    win.style.left = startX + 'px'; win.style.top = startY + 'px';
+    const hdr = document.createElement('div'); hdr.className = 'win-header';
+    hdr.innerHTML = '<span class="win-title">' + p.t + '</span><span class="win-close">×</span>';
+
+    const canvas = document.createElement('canvas');
+    canvas.className = 'eye-gl';
+    canvas.width = Math.round(p.c * p.cw + 8);
+    canvas.height = Math.round(p.r * p.ch + 8);
+
+    win.append(hdr, canvas); ws.append(win); drag(win, hdr, p.id);
+    hdr.querySelector('.win-close').onclick = () => { win.remove(); cfg.closed[p.id] = true; saveState(); };
+
+    const aspect = (p.c * 0.667) / p.r, rSphere = 1.18;
+    const grid = new Float32Array(p.c * p.r * 8);
+    let ptr = 0;
+    for (let y = 0; y < p.r; y++) {
+      const gy = (y / (p.r - 1)) * 2 - 1;
+      for (let x = 0; x < p.c; x++) {
+        const gx = (x / (p.c - 1)) * 2 - 1;
+        const ax = gx * aspect, ay = gy;
+        const r2 = ax * ax + ay * ay;
+        const nz = Math.sqrt(Math.max(0, rSphere * rSphere - r2)) / rSphere;
+        const nx = ax / rSphere, ny = ay / rSphere;
+        const tiltX = ax * 0.97 + ay * 0.20, tiltY = -ax * 0.20 + ay * 0.97;
+        const arch = Math.pow(Math.max(0, 1 - Math.pow(tiltX / 1.46, 2)), 0.7);
+        const skin = Math.max(0, Math.min(1, 0.5 + 0.35 * Math.sin(ax * 7 + ay * 8) + 0.15 * Math.cos(ax * 19 - ay * 15)));
+        grid[ptr++] = ax; grid[ptr++] = ay; grid[ptr++] = nx; grid[ptr++] = ny;
+        grid[ptr++] = nz; grid[ptr++] = tiltX; grid[ptr++] = tiltY; grid[ptr++] = arch * 100 + skin;
+      }
+    }
+
+    eyes.push({
+      win, canvas, ctx: canvas.getContext('2d'), grid, titleEl: hdr.querySelector('.win-title'), isMain: p.main,
+      c: p.c, r: p.r, cw: p.cw, ch: p.ch,
+      yaw: 0, pitch: 0, vyaw: 0, vpitch: 0,
+      pupilScale: 1.0, clickPulse: 0, blinkT: -1, nextBlink: performance.now() + p.b + 1500,
+      s: i * 17.3, glitchTimer: 0
+    });
+  });
+  updStyle();
+  updLabels();
+  if (cfg.audio === 'mic') setupMic();
+}
+const RAMPINK = " .,:;!/|\\~+-=?*#%@MW&8$";
+const glyphCache = new Map();
+
+function getGlyph(ch, fontSize, hue, sat, light) {
+  const qHue = (Math.round(hue / 10) * 10) % 360;
+  const qLight = Math.round(light / 12) * 12;
+  const key = ch + '_' + fontSize + '_' + qHue + '_' + sat + '_' + qLight;
+  let c = glyphCache.get(key);
+  if (!c) {
+    if (glyphCache.size > 1500) glyphCache.clear();
+    c = document.createElement('canvas');
+    c.width = Math.ceil(fontSize * 0.72);
+    c.height = Math.ceil(fontSize * 1.15);
+    const g = c.getContext('2d');
+    g.font = 'bold ' + fontSize + 'px Consolas, monospace';
+    g.textBaseline = 'top';
+    g.fillStyle = 'hsl(' + qHue + ',' + sat + '%,' + qLight + '%)';
+    g.fillText(ch, 0, 0);
+    glyphCache.set(key, c);
+  }
+  return c;
+}
+
+const fpsEl = document.getElementById('fpsCounter');
+let frames = 0, lastFpsTime = performance.now(), lastFrameTime = performance.now();
+
+function loop(now) {
+  const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
+  lastFrameTime = now;
+  const t = now * 0.001;
+
+  frames++;
+  if (now - lastFpsTime >= 500) {
+    fpsEl.textContent = Math.round((frames * 1000) / (now - lastFpsTime));
+    frames = 0; lastFpsTime = now;
+  }
+
+  updateAudio();
+  const nick = cfg.nick;
+  const activeHue = (cfg.hue + bassLevel * 40) % 360;
+
+  eyes.forEach(e => {
+    if (!document.body.contains(e.win)) return;
+    const rc = e.win.getBoundingClientRect();
+    const wCx = rc.left + rc.width / 2, wCy = rc.top + rc.height / 2;
+
+    const targetMx = Math.max(-1.2, Math.min(1.2, (mx - wCx) / (innerWidth * 0.36)));
+    const targetMy = Math.max(-1.2, Math.min(1.2, (my - wCy) / (innerHeight * 0.36)));
+
+    const desYaw = Math.max(-0.62, Math.min(0.62, targetMx * 0.60 + 0.01 * Math.sin(t * 7.3)));
+    const desPitch = Math.max(-0.46, Math.min(0.46, targetMy * 0.48 + 0.008 * Math.cos(t * 6.1)));
+
+    const stiffness = 240.0, damping = 26.0;
+    e.vyaw += ((desYaw - e.yaw) * stiffness - e.vyaw * damping) * dt;
+    e.vpitch += ((desPitch - e.pitch) * stiffness - e.vpitch * damping) * dt;
+    e.yaw += e.vyaw * dt;
+    e.pitch += e.vpitch * dt;
+
+    const distCenter = Math.hypot(targetMx, targetMy);
+    const proximity = Math.max(0, Math.min(1, 1.0 - distCenter / 0.85));
+    const desPupil = Math.max(0.45, Math.min(1.35, 1.12 - 0.46 * proximity - 0.25 * e.clickPulse + bassLevel * 0.32));
+    e.pupilScale += (desPupil - e.pupilScale) * Math.min(1, dt * 18.0);
+
+    if (now > e.nextBlink && e.blinkT < 0) {
+      e.blinkT = 0;
+      e.nextBlink = now + cfg.blink + (Math.sin(t * 2.1 + e.s) + 1) * (cfg.blink * 0.3);
+    }
+    let manualBlink = 0;
+    if (e.blinkT >= 0) {
+      e.blinkT += dt;
+      if (e.blinkT < 0.20) manualBlink = Math.sin((e.blinkT / 0.20) * Math.PI);
+      else e.blinkT = -1;
+    }
+
+    const baseOpen = 0.72 - 0.14 * e.clickPulse - 0.06 * proximity;
+    const lidOpen = Math.max(0.02, Math.min(0.88, baseOpen * (1.0 - manualBlink)));
+    e.clickPulse = Math.max(0, e.clickPulse - dt * 2.8);
+
+    if (e.glitchTimer > 0) e.glitchTimer--;
+    else if (cfg.glitch > 0 && (Math.random() < (0.005 + proximity * 0.018) * cfg.glitch || bassLevel > 0.7)) {
+      e.glitchTimer = Math.floor(2 + Math.random() * 4);
+    }
+    const isGlitch = e.glitchTimer > 0;
+    e.win.style.transform = (isGlitch && Math.random() < 0.45) ? 'translate3d(' + ((Math.random() - 0.5) * 5) + 'px,0,0)' : 'none';
+
+    const ctx = e.ctx;
+    ctx.clearRect(0, 0, e.canvas.width, e.canvas.height);
+    const fSize = Math.round(e.ch);
+
+    const cy = Math.cos(-e.yaw), sy = Math.sin(-e.yaw);
+    const cp = Math.cos(e.pitch), sp = Math.sin(e.pitch);
+    const pupilR = 0.135 * e.pupilScale;
+    const gazeLidShift = e.pitch * 0.32;
+
+    let ptr = 0;
+    for (let y = 0; y < e.r; y++) {
+      let rowShift = 0;
+      if (isGlitch && Math.sin(y * 19.1 + Math.floor(now / 40)) > (1 - cfg.glitch * 1.1)) {
+        rowShift = Math.floor((Math.sin(y * 7.3 + now) * 0.5) * 10);
+      }
+      const py = 4 + y * e.ch;
+
+      for (let x = 0; x < e.c; x++) {
+        const ax = e.grid[ptr++], ay = e.grid[ptr++], nx = e.grid[ptr++], ny = e.grid[ptr++];
+        const nz = e.grid[ptr++], tiltX = e.grid[ptr++], tiltY = e.grid[ptr++], packed = e.grid[ptr++];
+        const arch = Math.floor(packed) * 0.01, skin = packed - Math.floor(packed);
+        const px = 4 + (x + rowShift) * e.cw;
+
+        const absTiltX = Math.abs(tiltX);
+        const upperY = -lidOpen * 0.92 * arch + gazeLidShift * 0.62;
+        const lowerY = lidOpen * 0.80 * arch + gazeLidShift * 0.34;
+
+        if (absTiltX < 1.46) {
+          if (Math.abs(tiltY - upperY) < 0.048 || Math.abs(tiltY - lowerY) < 0.036) continue;
+          if (tiltY <= upperY + 0.05 && tiltY > upperY - 0.35 && Math.sin(tiltX * 24 + tiltY * 12) > (0.35 + (upperY - tiltY) * 2.0)) continue;
+          if (tiltY >= lowerY - 0.04 && tiltY < lowerY + 0.28 && Math.sin(tiltX * 20 - tiltY * 11) > (0.42 + (tiltY - lowerY) * 2.3)) continue;
+        }
+
+        const insideLids = (tiltY > upperY) && (tiltY < lowerY) && (absTiltX < 1.46);
+        let density = 0, sat = 100, light = 50;
+
+        if (insideLids) {
+          const x1 = nx * cy + nz * sy, z1 = -nx * sy + nz * cy;
+          const y2 = ny * cp - z1 * sp, z2 = ny * sp + z1 * cp;
+          const projScale = 0.54 / Math.max(0.35, z2 + 0.50);
+          const uIris = 0.50 + x1 * projScale, vIris = 0.50 + y2 * projScale;
+          const rad = Math.hypot(uIris - 0.50, vIris - 0.50);
+          const shMul = tiltY - upperY < 0.14 ? 0.35 : 1.0;
+
+          if (rad < pupilR) {
+            density = 0.05;
+          } else {
+            const tx = Math.max(0, Math.min(TEX - 1, Math.floor(uIris * TEX)));
+            const ty = Math.max(0, Math.min(TEX - 1, Math.floor(vIris * TEX)));
+            const mIdx = (ty * TEX + tx) * 2;
+            const val = irisMap[mIdx], tag = irisMap[mIdx + 1];
+            density = val * shMul;
+            if (rad < 0.34) {
+              sat = tag === 1 ? 25 : 100;
+              light = Math.min(92, (35 + density * 55 + audioLevel * 18) * shMul);
+            } else {
+              sat = tag === 2 ? 85 : 22;
+              light = (25 + val * 55) * shMul;
+            }
+          }
+          const dSpec = (ax + 0.18 - e.yaw * 0.45) ** 2 + (ay + 0.16 - e.pitch * 0.45) ** 2;
+          if (dSpec < 0.0065) { density = 1.0; sat = 0; light = 96; }
+        } else if (skin > 0.32) {
+          density = skin * 0.85;
+          sat = skin > 0.72 ? 20 : 85;
+          light = skin > 0.72 ? 72 : 18 + skin * 34;
+        }
+
+        if (density > 0.12) {
+          let ch = RAMPINK[Math.min(RAMPINK.length - 1, Math.floor(density * RAMPINK.length))];
+          if (insideLids && density > 0.45 && density < 0.92 && (x + y) % 2 === 0) {
+            const ni = (x + y * 3) % nick.length;
+            ch = density > 0.72 ? nick[ni].toUpperCase() : nick[ni].toLowerCase();
+          }
+          ctx.drawImage(getGlyph(ch, fSize, activeHue, sat, light), px, py);
+        }
+      }
+    }
+  });
+  requestAnimationFrame(loop);
+}
+
+init();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

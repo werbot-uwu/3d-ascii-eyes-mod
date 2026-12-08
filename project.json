@@ -1,0 +1,17 @@
+{
+  "title": "3D Gothic ASCII Eyes (Multi-Window Mod)",
+  "description": "Interactive 3D Gothic ASCII Eyes with multi-window drag & drop, custom iris text, audio reactivity, and glitch effects. Inspired by Deathmetal-1 / larp.archive.",
+  "file": "v5_gothic_fast.html",
+  "type": "web",
+  "general": {
+    "supportsaudioprocessing": true
+  },
+  "tags": [
+    "ASCII",
+    "Sci-Fi",
+    "Interactive",
+    "Audio Visualizer",
+    "Cyberpunk"
+  ],
+  "version": 1
+}

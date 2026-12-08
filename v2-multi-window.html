@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>3D ASCII Eyes - werbot</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #030508; font-family: 'Consolas', monospace; overflow: hidden; height: 100vh; width: 100vw; user-select: none; }
+  .eye-window { position: absolute; background: rgba(6, 10, 16, 0.92); border: 1px solid rgba(0, 195, 255, 0.35); box-shadow: 0 0 25px rgba(0, 150, 255, 0.15); border-radius: 6px; display: flex; flex-direction: column; overflow: hidden; }
+  .win-header { height: 22px; background: rgba(0, 140, 200, 0.15); border-bottom: 1px solid rgba(0, 195, 255, 0.2); display: flex; justify-content: space-between; align-items: center; padding: 0 8px; cursor: grab; font-size: 11px; color: #5cc9f5; }
+  .win-close { cursor: pointer; font-weight: bold; padding: 0 4px; }
+  .win-close:hover { color: #ff5555; }
+  .eye-canvas { padding: 6px; line-height: 1.05; letter-spacing: 1px; white-space: pre; font-weight: bold; }
+  #toggle-btn { position: fixed; top: 15px; right: 15px; background: rgba(10, 18, 28, 0.85); color: #5cc9f5; border: 1px solid rgba(0, 195, 255, 0.4); padding: 7px 14px; cursor: pointer; font-family: inherit; font-size: 12px; border-radius: 4px; z-index: 9999; }
+  #controls { position: fixed; top: 52px; right: 15px; background: rgba(8, 12, 18, 0.95); border: 1px solid rgba(0, 195, 255, 0.4); padding: 15px; border-radius: 6px; display: none; flex-direction: column; gap: 11px; color: #bde6f7; font-size: 12px; width: 260px; z-index: 9999; }
+  .control-group { display: flex; flex-direction: column; gap: 4px; }
+  label { display: flex; justify-content: space-between; }
+  input, select, button.action-btn { width: 100%; background: #101824; color: #fff; border: 1px solid #26425a; padding: 4px 6px; border-radius: 3px; font-family: inherit; font-size: 12px; }
+  button.action-btn { background: rgba(0, 160, 230, 0.25); cursor: pointer; padding: 6px; }
+</style>
+</head>
+<body>
+<button id="toggle-btn">⚙ Настройки (werbot)</button>
+<div id="controls">
+  <div class="control-group"><label>Оттенок цвета: <span id="hueVal">198</span>°</label><input type="range" id="hueSlider" min="0" max="360" value="198"></div>
+  <div class="control-group"><label>Текст в текстуре</label><input type="text" id="nickInput" value="werbot"></div>
+  <div class="control-group"><label>Режим окон</label><select id="modeSelect"><option value="5">5 отдельных окошек</option><option value="1">1 крупное окно</option></select></div>
+  <div class="control-group"><label>Моргание: <span id="blinkVal">4</span>с</label><input type="range" id="blinkRate" min="1" max="10" value="4"></div>
+  <button class="action-btn" id="resetPosBtn">Сбросить позиции</button>
+</div>
+<div id="workspace"></div>
+<script>
+const ws = document.getElementById('workspace'), btn = document.getElementById('toggle-btn'), ctrl = document.getElementById('controls');
+let cfg = { hue: 198, nick: "werbot", blink: 4000, mode: "5" }, mx = innerWidth/2, my = innerHeight/2, mSpd = 0, eyes = [];
+btn.onclick = () => ctrl.style.display = ctrl.style.display === 'flex' ? 'none' : 'flex';
+document.getElementById('hueSlider').oninput = e => { cfg.hue = +e.target.value; document.getElementById('hueVal').textContent = cfg.hue; updStyle(); };
+document.getElementById('nickInput').oninput = e => { cfg.nick = e.target.value.trim() || "werbot"; updLabels(); };
+document.getElementById('blinkRate').oninput = e => { cfg.blink = +e.target.value * 1000; document.getElementById('blinkVal').textContent = e.target.value; };
+document.getElementById('modeSelect').onchange = e => { cfg.mode = e.target.value; init(); };
+document.getElementById('resetPosBtn').onclick = init;
+onmousemove = e => { mSpd = Math.min(1, Math.hypot(e.clientX - mx, e.clientY - my)/80); mx = e.clientX; my = e.clientY; };
+
+function updLabels() {
+  document.title = '3D ASCII Eyes - ' + cfg.nick;
+  btn.textContent = '⚙ Настройки (' + cfg.nick + ')';
+  eyes.forEach(e => {
+    if (e.isMain) e.titleEl.textContent = (cfg.mode === "5" ? "eye_main // " : "3D_SPHERICAL_EYE // ") + cfg.nick;
+  });
+}
+
+function updStyle() {
+  document.querySelectorAll('.eye-window').forEach(w => { w.style.borderColor = 'hsla('+cfg.hue+',100%,55%,0.45)'; w.style.boxShadow = '0 0 25px hsla('+cfg.hue+',100%,50%,0.18)'; });
+  document.querySelectorAll('.win-header').forEach(h => { h.style.background = 'hsla('+cfg.hue+',100%,40%,0.18)'; h.style.color = 'hsl('+cfg.hue+',100%,72%)'; });
+}
+function drag(win, hdr) {
+  let d = false, ox = 0, oy = 0;
+  hdr.onmousedown = e => { d = true; ox = e.clientX - win.offsetLeft; oy = e.clientY - win.offsetTop; document.querySelectorAll('.eye-window').forEach(w => w.style.zIndex = 10); win.style.zIndex = 50; };
+  addEventListener('mousemove', e => { if (d) { win.style.left = (e.clientX - ox)+'px'; win.style.top = (e.clientY - oy)+'px'; } });
+  addEventListener('mouseup', () => d = false);
+}
+
+function init() {
+  ws.innerHTML = ''; eyes = [];
+  const w = innerWidth, h = innerHeight;
+  const list = cfg.mode === "5" ? [
+    { t: "eye_main // " + cfg.nick, main: true, c: 54, r: 26, f: 11, x: w*0.34, y: h*0.32, b: 0 },
+    { t: "cam_01 // left_top", main: false, c: 38, r: 18, f: 9, x: w*0.12, y: h*0.14, b: 1200 },
+    { t: "cam_02 // right_top", main: false, c: 40, r: 19, f: 9, x: w*0.65, y: h*0.16, b: 2500 },
+    { t: "cam_03 // left_btm", main: false, c: 36, r: 17, f: 9, x: w*0.15, y: h*0.62, b: 700 },
+    { t: "cam_04 // right_btm", main: false, c: 42, r: 20, f: 10, x: w*0.62, y: h*0.58, b: 3100 }
+  ] : [{ t: "3D_SPHERICAL_EYE // " + cfg.nick, main: true, c: 76, r: 36, f: 12, x: w*0.22, y: h*0.18, b: 0 }];
+
+  list.forEach((p, i) => {
+    const win = document.createElement('div'); win.className = 'eye-window';
+    win.style.left = Math.max(10, Math.min(w-300, p.x))+'px'; win.style.top = Math.max(10, Math.min(h-200, p.y))+'px';
+    const hdr = document.createElement('div'); hdr.className = 'win-header';
+    hdr.innerHTML = '<span class="win-title">'+p.t+'</span><span class="win-close">×</span>';
+    const pre = document.createElement('pre'); pre.className = 'eye-canvas'; pre.style.fontSize = p.f+'px';
+    win.append(hdr, pre); ws.append(win); drag(win, hdr);
+    hdr.querySelector('.win-close').onclick = () => win.remove();
+    eyes.push({ win, pre, titleEl: hdr.querySelector('.win-title'), isMain: p.main, c: p.c, r: p.r, lx: 0, ly: 0, bs: 1, ib: false, bp: 0, lb: Date.now()-p.b, s: i*13.7 });
+  });
+  updStyle();
+  updLabels();
+}
+
+const hash = (x, y) => Math.abs(Math.sin(x*127.1 + y*311.7)*43758.5453) % 1;
+
+function loop() {
+  const now = Date.now(), chars = " .:-=+*#%@", nick = cfg.nick; mSpd *= 0.92;
+  eyes.forEach(e => {
+    if (!document.body.contains(e.win)) return;
+    const rc = e.win.getBoundingClientRect();
+    const tx = Math.max(-1, Math.min(1, (mx - (rc.left + rc.width/2))/(innerWidth*0.45)));
+    const ty = Math.max(-1, Math.min(1, (my - (rc.top + rc.height/2))/(innerHeight*0.45)));
+    e.lx += (tx - e.lx)*0.14; e.ly += (ty - e.ly)*0.14;
+    if (!e.ib && now - e.lb > cfg.blink + Math.sin(e.s + now*0.001)*1000) { e.ib = true; e.bp = 0; }
+    if (e.ib) { e.bp += 0.22; e.bs = Math.max(0, Math.cos(e.bp)); if (e.bp >= Math.PI) { e.ib = false; e.bs = 1; e.lb = now; } }
+    let out = ''; const cx = e.c/2, cy = e.r/2, rx = e.c*0.44, ry = e.r*0.40;
+    for (let y = 0; y < e.r; y++) {
+      let row = '';
+      for (let x = 0; x < e.c; x++) {
+        const nx = (x-cx)/rx, ny = (y-cy)/ry, arch = Math.cos(nx*Math.PI*0.5);
+        const up = -arch*e.bs + nx*nx*0.12, lo = arch*e.bs*0.92;
+        const du = Math.abs(ny-up), dl = Math.abs(ny-lo);
+        if (Math.abs(nx) <= 1.05 && ny >= up && ny <= lo && e.bs > 0.08) {
+          const sz = Math.sqrt(Math.max(0, 1 - Math.min(1, nx*nx*0.75 + ny*ny*0.75)));
+          const sx = nx - e.lx*0.48*sz, sy = (ny - e.ly*0.45*sz)*1.15, d = Math.hypot(sx, sy);
+          const ps = 0.22 - mSpd*0.05, ir = 0.52;
+          let lum = 0, iris = false, hi = false;
+          if (d < ps) lum = 0.06;
+          else if (d < ir) {
+            iris = true; const a = Math.atan2(sy, sx);
+            const fib = Math.sin(a*28 + Math.sin(d*25)*2)*0.18 + Math.cos(a*14 - d*15)*0.12;
+            lum = (0.68 + fib) * (1 - Math.pow(d/ir, 3)*0.55);
+          } else { lum = 0.22 + sz*0.28 + (d > 0.65 && hash(x,y) > 0.85 ? 0.15 : 0); }
+          if (Math.hypot(sx+0.16, sy+0.16) < 0.075 || Math.hypot(sx-0.18, sy-0.14) < 0.035) { lum = 1; hi = true; }
+          if (ny - up < 0.25) lum *= Math.max(0.2, (ny - up)/0.25);
+          lum = Math.max(0.05, Math.min(0.99, lum));
+          let ch = hi ? '@' : (iris && lum > 0.35 ? (lum > 0.62 ? nick[(x+y*3)%nick.length].toUpperCase() : nick[(x+y*3)%nick.length].toLowerCase()) : chars[Math.floor(lum*chars.length)]);
+          if (hi) row += '<span style="color:#fff;text-shadow:0 0 8px #fff">'+ch+'</span>';
+          else if (iris) row += '<span style="color:hsl('+cfg.hue+',100%,'+Math.floor(35+lum*45)+'%)">'+ch+'</span>';
+          else row += '<span style="color:hsl('+cfg.hue+',55%,'+Math.floor(15+lum*45)+'%)">'+ch+'</span>';
+        } else if (Math.abs(nx) <= 1.08 && (du < 0.09 || dl < 0.07)) {
+          row += '<span style="color:hsl('+cfg.hue+',80%,35%)">'+(du < 0.09 && hash(x,y) > 0.45 ? '/' : '-')+'</span>';
+        } else {
+          row += hash(x*1.3, y*1.7) > 0.965 ? '<span style="color:hsla('+cfg.hue+',80%,30%,0.35)">'+nick[(x+y)%nick.length]+'</span>' : ' ';
+        }
+      }
+      out += row + '\n';
+    }
+    e.pre.innerHTML = out;
+  });
+  requestAnimationFrame(loop);
+}
+init(); loop();
+</script>
+</body>
+</html>

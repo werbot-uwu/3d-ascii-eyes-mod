@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>3D Glitch Eyes - werbot</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    background-color: transparent;
+    background-size: cover;
+    background-position: center;
+    font-family: 'Consolas', monospace;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+    user-select: none;
+  }
+  .eye-window {
+    position: absolute;
+    background: rgba(5, 10, 16, 0.72);
+    border: 1px solid rgba(0, 200, 255, 0.45);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.65);
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    backdrop-filter: blur(8px);
+  }
+  .win-header {
+    height: 22px;
+    background: rgba(0, 160, 220, 0.18);
+    border-bottom: 1px solid rgba(0, 200, 255, 0.25);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0 8px;
+    cursor: grab;
+    font-size: 11px;
+    color: #7ee0ff;
+  }
+  .win-close { cursor: pointer; font-weight: bold; padding: 0 4px; }
+  .win-close:hover { color: #ff4d4d; }
+  .eye-canvas { padding: 6px 8px; line-height: 1.02; letter-spacing: 0.8px; white-space: pre; font-weight: bold; }
+  #toggle-btn {
+    position: fixed; top: 14px; right: 14px;
+    background: rgba(8, 16, 26, 0.8); color: #7ee0ff;
+    border: 1px solid rgba(0, 200, 255, 0.45);
+    padding: 6px 12px; cursor: pointer; font-family: inherit;
+    font-size: 12px; border-radius: 4px; z-index: 9999;
+  }
+  #controls {
+    position: fixed; top: 48px; right: 14px;
+    background: rgba(6, 12, 20, 0.92);
+    border: 1px solid rgba(0, 200, 255, 0.45);
+    padding: 14px; border-radius: 6px; display: none;
+    flex-direction: column; gap: 9px; color: #cdefff;
+    font-size: 12px; width: 270px; z-index: 9999;
+  }
+  .control-group { display: flex; flex-direction: column; gap: 4px; }
+  label { display: flex; justify-content: space-between; }
+  input, select, button.action-btn {
+    width: 100%; background: rgba(14, 24, 38, 0.9); color: #fff;
+    border: 1px solid #284b66; padding: 4px 6px; border-radius: 3px;
+    font-family: inherit; font-size: 12px;
+  }
+  button.action-btn { background: rgba(0, 170, 240, 0.25); cursor: pointer; padding: 6px; }
+  button.action-btn:hover { background: rgba(0, 170, 240, 0.45); }
+  #saveStatus { font-size: 11px; color: #5ef29c; text-align: center; display: none; }
+</style>
+</head>
+<body>
+<button id="toggle-btn">⚙ Настройки (werbot)</button>
+<div id="controls">
+  <div class="control-group"><label>Оттенок (Hue): <span id="hueVal">198</span>°</label><input type="range" id="hueSlider" min="0" max="360" value="198"></div>
+  <div class="control-group"><label>Прозрачность окон: <span id="alphaVal">72</span>%</label><input type="range" id="alphaSlider" min="15" max="95" value="72"></div>
+  <div class="control-group"><label>Частота моргания: <span id="blinkVal">4.2</span>с</label><input type="range" id="blinkSlider" min="1" max="12" step="0.5" value="4.2"></div>
+  <div class="control-group"><label>Глитчи: <span id="glitchVal">50</span>%</label><input type="range" id="glitchSlider" min="0" max="100" value="50"></div>
+  <div class="control-group"><label>Ник в радужке</label><input type="text" id="nickInput" value="werbot"></div>
+  <div class="control-group"><label>Режим окон</label><select id="modeSelect"><option value="5">5 отдельных окошек</option><option value="1">1 крупное окно</option></select></div>
+  <button class="action-btn" id="bgBtn">🖼 Загрузить свои обои (для браузера)</button>
+  <input type="file" id="bgInput" accept="image/*" style="display:none">
+  <button class="action-btn" id="exportBtn" style="border-color:#5ef29c;color:#5ef29c">💾 Сохранить расстановку навсегда</button>
+  <div id="saveStatus">Готово! Файл скачан (или скопирован в буфер).</div>
+  <button class="action-btn" id="resetPosBtn">↺ Сбросить всё</button>
+</div>
+<div id="workspace"></div>
+<script>
+const ws = document.getElementById('workspace');
+const btn = document.getElementById('toggle-btn');
+const ctrl = document.getElementById('controls');
+const STOREKEY = 'werbot_eyes_save_v3';
+
+const EMBEDDEDCFG = /*PRESETSTART*/null/*PRESETEND*/;
+const defaultCfg = { hue: 198, alpha: 0.72, glitch: 0.5, nick: "werbot", blink: 4200, mode: "5", positions: {}, closed: {}, bg: "" };
+let cfg = Object.assign({}, defaultCfg, EMBEDDEDCFG || {});
+
+try {
+  const raw = localStorage.getItem(STOREKEY);
+  if (raw && !EMBEDDEDCFG) cfg = Object.assign(cfg, JSON.parse(raw));
+} catch (err) {}
+
+function saveState() {
+  try { localStorage.setItem(STOREKEY, JSON.stringify(cfg)); } catch (err) {}
+}
+
+let mx = innerWidth / 2, my = innerHeight / 2, eyes = [];
+
+function updLabels() {
+  document.title = '3D Glitch Eyes - ' + cfg.nick;
+  btn.textContent = '⚙ Настройки (' + cfg.nick + ')';
+  eyes.forEach(e => {
+    if (e.isMain) e.titleEl.textContent = (cfg.mode === "5" ? "eye_core // " : "3D_OPTIC_SENSOR // ") + cfg.nick;
+  });
+}
+
+if (cfg.bg) document.body.style.backgroundImage = 'url(' + cfg.bg + ')';
+document.getElementById('hueSlider').value = cfg.hue;
+document.getElementById('hueVal').textContent = cfg.hue;
+document.getElementById('alphaSlider').value = Math.round(cfg.alpha * 100);
+document.getElementById('alphaVal').textContent = Math.round(cfg.alpha * 100);
+document.getElementById('blinkSlider').value = (cfg.blink / 1000).toFixed(1);
+document.getElementById('blinkVal').textContent = (cfg.blink / 1000).toFixed(1);
+document.getElementById('glitchSlider').value = Math.round(cfg.glitch * 100);
+document.getElementById('glitchVal').textContent = Math.round(cfg.glitch * 100);
+document.getElementById('nickInput').value = cfg.nick;
+document.getElementById('modeSelect').value = cfg.mode;
+
+btn.onclick = () => ctrl.style.display = ctrl.style.display === 'flex' ? 'none' : 'flex';
+document.getElementById('hueSlider').oninput = e => { cfg.hue = +e.target.value; document.getElementById('hueVal').textContent = cfg.hue; updStyle(); saveState(); };
+document.getElementById('alphaSlider').oninput = e => { cfg.alpha = +e.target.value / 100; document.getElementById('alphaVal').textContent = e.target.value; updStyle(); saveState(); };
+document.getElementById('blinkSlider').oninput = e => { cfg.blink = parseFloat(e.target.value) * 1000; document.getElementById('blinkVal').textContent = e.target.value; saveState(); };
+document.getElementById('glitchSlider').oninput = e => { cfg.glitch = +e.target.value / 100; document.getElementById('glitchVal').textContent = e.target.value; saveState(); };
+document.getElementById('nickInput').oninput = e => { cfg.nick = e.target.value.trim() || "werbot"; updLabels(); saveState(); };
+document.getElementById('modeSelect').onchange = e => { cfg.mode = e.target.value; saveState(); init(); };
+
+document.getElementById('bgBtn').onclick = () => document.getElementById('bgInput').click();
+document.getElementById('bgInput').onchange = e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => { cfg.bg = ev.target.result; document.body.style.backgroundImage = 'url(' + cfg.bg + ')'; saveState(); };
+  reader.readAsDataURL(file);
+};
+
+document.getElementById('exportBtn').onclick = () => {
+  const cleanHtml = '<!DOCTYPE html>\n' + document.documentElement.outerHTML.replace(
+    /\/\*PRESETSTART\*\/[\s\S]*?\/\*PRESETEND\*\//,
+    '/*PRESETSTART*/' + JSON.stringify(cfg) + '/*PRESETEND*/'
+  );
+  try { navigator.clipboard.writeText(cleanHtml); } catch (e) {}
+  const blob = new Blob([cleanHtml], { type: 'text/html;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'werbot_eyes_saved.html';
+  document.body.appendChild(a); a.click(); a.remove();
+  document.getElementById('saveStatus').style.display = 'block';
+};
+
+document.getElementById('resetPosBtn').onclick = () => {
+  try { localStorage.removeItem(STOREKEY); } catch (e) {}
+  cfg = Object.assign({}, defaultCfg, { positions: {}, closed: {}, bg: "" });
+  document.body.style.backgroundImage = '';
+  init();
+};
+onmousemove = e => { mx = e.clientX; my = e.clientY; };
+onmousedown = () => { eyes.forEach(e => e.glitchTimer = 12); };
+
+function updStyle() {
+  document.querySelectorAll('.eye-window').forEach(w => {
+    w.style.background = 'rgba(5, 10, 16, ' + cfg.alpha + ')';
+    w.style.borderColor = 'hsla(' + cfg.hue + ',100%,58%,0.5)';
+  });
+  document.querySelectorAll('.win-header').forEach(h => {
+    h.style.background = 'hsla(' + cfg.hue + ',100%,45%,0.2)';
+    h.style.color = 'hsl(' + cfg.hue + ',100%,75%)';
+  });
+}
+
+function drag(win, hdr, id) {
+  let d = false, ox = 0, oy = 0;
+  hdr.onmousedown = e => {
+    d = true; ox = e.clientX - win.offsetLeft; oy = e.clientY - win.offsetTop;
+    document.querySelectorAll('.eye-window').forEach(w => w.style.zIndex = 10);
+    win.style.zIndex = 50;
+  };
+  addEventListener('mousemove', e => {
+    if (!d) return;
+    const nx = e.clientX - ox, ny = e.clientY - oy;
+    win.style.left = nx + 'px';
+    win.style.top = ny + 'px';
+    cfg.positions[id] = { x: nx, y: ny };
+  });
+  addEventListener('mouseup', () => { if (d) { d = false; saveState(); } });
+}
+
+function init() {
+  ws.innerHTML = ''; eyes = [];
+  const w = innerWidth, h = innerHeight;
+  const list = cfg.mode === "5" ? [
+    { id: "main", main: true, t: "eye_core // " + cfg.nick, c: 64, r: 28, f: 11, x: w * 0.33, y: h * 0.31, b: 0 },
+    { id: "n1", main: false, t: "node_01 // left_up", c: 46, r: 20, f: 9, x: w * 0.08, y: h * 0.12, b: 1100 },
+    { id: "n2", main: false, t: "node_02 // right_up", c: 48, r: 21, f: 9, x: w * 0.64, y: h * 0.14, b: 2400 },
+    { id: "n3", main: false, t: "node_03 // left_dn", c: 44, r: 19, f: 9, x: w * 0.11, y: h * 0.63, b: 600 },
+    { id: "n4", main: false, t: "node_04 // right_dn", c: 50, r: 22, f: 10, x: w * 0.61, y: h * 0.59, b: 3000 }
+  ] : [{ id: "single", main: true, t: "3D_OPTIC_SENSOR // " + cfg.nick, c: 88, r: 38, f: 12, x: w * 0.20, y: h * 0.16, b: 0 }];
+
+  list.forEach((p, i) => {
+    if (cfg.closed && cfg.closed[p.id]) return;
+    const savedPos = cfg.positions && cfg.positions[p.id];
+    const startX = savedPos ? savedPos.x : Math.max(10, Math.min(w - 320, p.x));
+    const startY = savedPos ? savedPos.y : Math.max(10, Math.min(h - 210, p.y));
+
+    const win = document.createElement('div'); win.className = 'eye-window';
+    win.style.left = startX + 'px';
+    win.style.top = startY + 'px';
+    const hdr = document.createElement('div'); hdr.className = 'win-header';
+    hdr.innerHTML = '<span class="win-title">' + p.t + '</span><span class="win-close">×</span>';
+    const pre = document.createElement('pre'); pre.className = 'eye-canvas'; pre.style.fontSize = p.f + 'px';
+    win.append(hdr, pre); ws.append(win); drag(win, hdr, p.id);
+    hdr.querySelector('.win-close').onclick = () => {
+      win.remove();
+      cfg.closed[p.id] = true;
+      saveState();
+    };
+    eyes.push({ win, pre, titleEl: hdr.querySelector('.win-title'), isMain: p.main, c: p.c, r: p.r, lx: 0, ly: 0, pupil: 0.23, bs: 1, ib: false, bp: 0, lb: Date.now() - p.b, s: i * 17.3, glitchTimer: 0 });
+  });
+  updStyle();
+  updLabels();
+}
+const hash = (x, y) => Math.abs(Math.sin(x * 127.1 + y * 311.7) * 43758.5453) % 1;
+const glitchChars = "#$%&@*+=-~^!?/\\|<>01";
+const span = (col, ch, glow) => '<span style="color:' + col + (glow ? ';text-shadow:0 0 8px ' + col : '') + '">' + ch + '</span>';
+
+function loop() {
+  const now = Date.now(), chars = " .:-=+*#%@", nick = cfg.nick;
+
+  eyes.forEach(e => {
+    if (!document.body.contains(e.win)) return;
+    const rc = e.win.getBoundingClientRect();
+    const wCx = rc.left + rc.width / 2, wCy = rc.top + rc.height / 2;
+
+    const dxPx = mx - wCx, dyPx = my - wCy;
+    const distPx = Math.hypot(dxPx, dyPx);
+    const proximity = Math.max(0, 1 - distPx / 380);
+
+    const targetPupil = 0.24 - proximity * 0.13;
+    e.pupil += (targetPupil - e.pupil) * 0.16;
+
+    const tx = Math.max(-1, Math.min(1, dxPx / (innerWidth * 0.42)));
+    const ty = Math.max(-1, Math.min(1, dyPx / (innerHeight * 0.42)));
+    e.lx += (tx - e.lx) * 0.15;
+    e.ly += (ty - e.ly) * 0.15;
+
+    if (!e.ib && now - e.lb > cfg.blink + Math.sin(e.s + now * 0.001) * (cfg.blink * 0.25)) { e.ib = true; e.bp = 0; }
+    if (e.ib) {
+      e.bp += 0.24; e.bs = Math.max(0, Math.cos(e.bp));
+      if (e.bp >= Math.PI) { e.ib = false; e.bs = 1; e.lb = now; }
+    }
+
+    if (e.glitchTimer > 0) e.glitchTimer--;
+    else if (cfg.glitch > 0 && Math.random() < (0.008 + proximity * 0.025) * cfg.glitch) {
+      e.glitchTimer = Math.floor(3 + Math.random() * 6);
+    }
+
+    const isGlitching = e.glitchTimer > 0;
+    e.win.style.transform = (isGlitching && Math.random() < 0.4) ? 'translate(' + ((Math.random() - 0.5) * 4) + 'px, 0)' : 'none';
+
+    let out = '';
+    const cx = e.c / 2, cy = e.r / 2, rx = e.c * 0.46, ry = e.r * 0.36;
+
+    for (let y = 0; y < e.r; y++) {
+      let row = '', rowShift = 0, rowChromatic = false;
+      if (isGlitching && hash(y, Math.floor(now / 45)) > (1 - cfg.glitch * 0.55)) {
+        rowShift = Math.floor((hash(y * 3, now) - 0.5) * 8);
+        rowChromatic = true;
+      }
+
+      for (let x = 0; x < e.c; x++) {
+        const nx = (x + rowShift - cx) / rx, ny = (y - cy) / ry;
+        const xClamped = Math.max(-1, Math.min(1, nx));
+        const almondBase = Math.pow(Math.max(0, 1 - xClamped * xClamped), 0.72);
+        const upperCurve = -almondBase * (1.08 - xClamped * 0.12) * e.bs + (xClamped * 0.08);
+        const lowerCurve = almondBase * (0.86 + xClamped * 0.1) * e.bs + (xClamped * 0.06);
+        const distUp = Math.abs(ny - upperCurve), distLo = Math.abs(ny - lowerCurve);
+
+        if (Math.abs(nx) <= 1.0 && ny >= upperCurve && ny <= lowerCurve && e.bs > 0.08) {
+          const r2 = Math.min(0.98, nx * nx * 0.78 + ny * ny * 0.85);
+          const sz = Math.sqrt(1 - r2);
+          const ix = (nx - e.lx * 0.46 * sz) * 1.15, iy = (ny - e.ly * 0.42 * sz) * 1.05;
+          const dIris = Math.hypot(ix, iy), irisRad = 0.49;
+          let lum = 0, isIris = false, isHi = false, isTearDuct = false;
+
+          if (nx < -0.78 && Math.abs(ny - 0.04) < 0.22) {
+            isTearDuct = true; lum = 0.42 + hash(x, y) * 0.15;
+          } else if (dIris < e.pupil) {
+            lum = 0.04;
+          } else if (dIris < irisRad) {
+            isIris = true;
+            const ang = Math.atan2(iy, ix), normR = (dIris - e.pupil) / (irisRad - e.pupil);
+            const fibers = Math.sin(ang * 32 + Math.sin(normR * 12) * 1.8) * 0.16 + Math.cos(ang * 16 - normR * 10) * 0.12;
+            const collarette = Math.exp(-Math.pow(normR - 0.28, 2) * 18) * 0.25;
+            const limbal = 1 - Math.pow(normR, 3.2) * 0.6;
+            lum = (0.58 + fibers + collarette) * limbal;
+          } else {
+            lum = 0.18 + sz * 0.34 + (dIris > 0.62 && hash(x * 0.7, y * 1.3) > 0.86 ? 0.14 : 0);
+          }
+
+          if (Math.hypot(ix + 0.15, iy + 0.15) < 0.068 || Math.hypot(ix - 0.17, iy - 0.13) < 0.032) { lum = 1.0; isHi = true; }
+          const topDepth = ny - upperCurve;
+          if (topDepth < 0.28) lum *= Math.max(0.15, topDepth / 0.28);
+          lum = Math.max(0.04, Math.min(0.99, lum));
+
+          let ch = ' ';
+          if (rowChromatic && Math.random() < 0.35) ch = glitchChars[Math.floor(Math.random() * glitchChars.length)];
+          else if (isHi) ch = '@';
+          else if (isIris && lum > 0.32) {
+            const ni = (x + y * 3) % nick.length;
+            ch = lum > 0.62 ? nick[ni].toUpperCase() : nick[ni].toLowerCase();
+          } else ch = chars[Math.floor(lum * chars.length)];
+
+          if (rowChromatic) row += span(Math.random() > 0.5 ? '#ff2a6d' : '#05d9e8', ch, false);
+          else if (isHi) row += span('#ffffff', ch, true);
+          else if (isTearDuct) row += span('hsl(' + ((cfg.hue + 150) % 360) + ',65%,45%)', ch, false);
+          else if (isIris) row += span('hsl(' + cfg.hue + ',100%,' + Math.floor(32 + lum * 48) + '%)', ch, false);
+          else row += span('hsl(' + cfg.hue + ',45%,' + Math.floor(12 + lum * 46) + '%)', ch, false);
+
+        } else if (Math.abs(nx) <= 1.04 && (distUp < 0.11 || distLo < 0.08)) {
+          let lash = distUp < 0.11 ? (nx < -0.1 ? '\\' : (nx > 0.1 ? '/' : '=')) : '-';
+          row += span(rowChromatic ? '#ff2a6d' : 'hsl(' + cfg.hue + ',85%,38%)', lash, false);
+        } else {
+          if (hash(x * 1.3 + Math.floor(now / 120), y * 1.7) > (isGlitching ? 0.92 : 0.985)) {
+            row += span('hsla(' + cfg.hue + ',80%,35%,0.4)', nick[(x + y) % nick.length], false);
+          } else row += ' ';
+        }
+      }
+      out += row + '\n';
+    }
+    e.pre.innerHTML = out;
+  });
+  requestAnimationFrame(loop);
+}
+
+init();
+loop();
+</script>
+</body>
+</html>

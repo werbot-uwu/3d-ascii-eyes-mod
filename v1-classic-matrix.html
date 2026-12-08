@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>ASCII Eye Wallpaper</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background-color: #050505;
+    color: #00ff41;
+    font-family: 'Courier New', Courier, monospace;
+    overflow: hidden;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    user-select: none;
+  }
+  #canvas {
+    font-size: 14px;
+    line-height: 14px;
+    letter-spacing: 3px;
+    white-space: pre;
+    text-shadow: 0 0 8px currentColor;
+  }
+  #toggle-btn {
+    position: fixed;
+    top: 15px;
+    right: 15px;
+    background: rgba(20, 20, 20, 0.7);
+    color: #888;
+    border: 1px solid #333;
+    padding: 6px 12px;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 12px;
+    border-radius: 4px;
+    transition: 0.2s;
+    z-index: 100;
+  }
+  #toggle-btn:hover { color: #fff; border-color: #666; }
+  #controls {
+    position: fixed;
+    top: 50px;
+    right: 15px;
+    background: rgba(15, 15, 15, 0.9);
+    border: 1px solid #333;
+    padding: 15px;
+    border-radius: 6px;
+    display: none;
+    flex-direction: column;
+    gap: 12px;
+    color: #ccc;
+    font-size: 12px;
+    width: 240px;
+    z-index: 100;
+  }
+  .control-group { display: flex; flex-direction: column; gap: 4px; }
+  label { display: flex; justify-content: space-between; }
+  input[type="range"], select { width: 100%; cursor: pointer; }
+  input[type="color"] { width: 100%; height: 28px; border: none; background: none; cursor: pointer; }
+</style>
+</head>
+<body>
+
+<button id="toggle-btn">⚙ Настройки</button>
+
+<div id="controls">
+  <div class="control-group">
+    <label>Цвет символов</label>
+    <input type="color" id="eyeColor" value="#00ff41">
+  </div>
+  <div class="control-group">
+    <label>Цвет фона</label>
+    <input type="color" id="bgColor" value="#050505">
+  </div>
+  <div class="control-group">
+    <label>Размер шрифта: <span id="sizeVal">14</span>px</label>
+    <input type="range" id="fontSize" min="8" max="24" value="14">
+  </div>
+  <div class="control-group">
+    <label>Частота моргания: <span id="blinkVal">4</span>с</label>
+    <input type="range" id="blinkRate" min="1" max="10" value="4">
+  </div>
+  <div class="control-group">
+    <label>Стиль символов</label>
+    <select id="charSet">
+      <option value=" .:-=+*#%@">Классический ASCII</option>
+      <option value=" .·°*oO0@">Гладкий (круги)</option>
+      <option value=" 01">Матрица (0 и 1)</option>
+      <option value=" ░▒▓█">Пиксельные блоки</option>
+      <option value=" ·+xX#Ж">Мрачный / Глитч</option>
+    </select>
+  </div>
+</div>
+
+<pre id="canvas"></pre>
+
+<script>
+  const canvas = document.getElementById('canvas');
+  const toggleBtn = document.getElementById('toggle-btn');
+  const controls = document.getElementById('controls');
+
+  // Настройки по умолчанию
+  let config = {
+    chars: " .:-=+*#%@",
+    blinkInterval: 4000,
+    fontSize: 14
+  };
+
+  // Управление меню
+  toggleBtn.addEventListener('click', () => {
+    controls.style.display = controls.style.display === 'flex' ? 'none' : 'flex';
+  });
+
+  document.getElementById('eyeColor').addEventListener('input', (e) => {
+    document.body.style.color = e.target.value;
+  });
+
+  document.getElementById('bgColor').addEventListener('input', (e) => {
+    document.body.style.backgroundColor = e.target.value;
+  });
+
+  document.getElementById('fontSize').addEventListener('input', (e) => {
+    config.fontSize = parseInt(e.target.value);
+    document.getElementById('sizeVal').textContent = config.fontSize;
+    canvas.style.fontSize = config.fontSize + 'px';
+    canvas.style.lineHeight = config.fontSize + 'px';
+    resizeGrid();
+  });
+
+  document.getElementById('blinkRate').addEventListener('input', (e) => {
+    config.blinkInterval = parseInt(e.target.value) * 1000;
+    document.getElementById('blinkVal').textContent = e.target.value;
+  });
+
+  document.getElementById('charSet').addEventListener('change', (e) => {
+    config.chars = e.target.value;
+  });
+
+  // Параметры сетки и глаза
+  let cols = 80;
+  let rows = 40;
+  let mouseX = 0, mouseY = 0;
+  let targetLookX = 0, targetLookY = 0;
+  let currentLookX = 0, currentLookY = 0;
+  let blinkState = 1.0; // 1 = открыт, 0 = закрыт
+  let isBlinking = false;
+  let blinkPhase = 0;
+  let lastBlinkTime = Date.now();
+  let jitter = 0;
+
+  function resizeGrid() {
+    const charWidth = config.fontSize * 0.6 + 3;
+    const charHeight = config.fontSize;
+    cols = Math.floor(window.innerWidth / charWidth);
+    rows = Math.floor(window.innerHeight / charHeight);
+  }
+
+  window.addEventListener('resize', resizeGrid);
+  resizeGrid();
+
+  // Отслеживание мыши
+  window.addEventListener('mousemove', (e) => {
+    const nx = (e.clientX / window.innerWidth) * 2 - 1;
+    const ny = (e.clientY / window.innerHeight) * 2 - 1;
+    
+    // Если резко дернуть мышью, глаз слегка "нервничает"
+    const speed = Math.hypot(nx - targetLookX, ny - targetLookY);
+    if (speed > 0.15) jitter = Math.min(0.25, jitter + speed * 0.2);
+
+    targetLookX = nx;
+    targetLookY = ny;
+  });
+
+  // Поддержка передачи координат из Lively Wallpaper
+  function livelyPropertyListener(name, val) {}
+
+  function render() {
+    const now = Date.now();
+
+    // Логика моргания
+    if (!isBlinking && now - lastBlinkTime > config.blinkInterval + (Math.random() * 1500 - 750)) {
+      isBlinking = true;
+      blinkPhase = 0;
+    }
+
+    if (isBlinking) {
+      blinkPhase += 0.18;
+      blinkState = Math.cos(blinkPhase);
+      if (blinkState < 0) blinkState = 0;
+      if (blinkPhase >= Math.PI) {
+        isBlinking = false;
+        blinkState = 1.0;
+        lastBlinkTime = now;
+      }
+    }
+
+    // Плавное движение зрачка
+    currentLookX += (targetLookX - currentLookX) * 0.12;
+    currentLookY += (targetLookY - currentLookY) * 0.12;
+    jitter *= 0.9;
+
+    const jx = (Math.random() - 0.5) * jitter;
+    const jy = (Math.random() - 0.5) * jitter;
+
+    let output = '';
+    const cx = cols / 2;
+    const cy = rows / 2;
+    const eyeWidth = Math.min(cols * 0.35, 36);
+    const eyeHeight = Math.min(rows * 0.32, 16) * blinkState;
+
+    const pupilX = cx + (currentLookX + jx) * (eyeWidth * 0.45);
+    const pupilY = cy + (currentLookY + jy) * (eyeHeight * 0.45);
+    const irisRadius = Math.min(eyeWidth, Math.min(rows * 0.32, 16)) * 0.42;
+    const pupilRadius = irisRadius * 0.45;
+
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        // Нормализованные координаты для формы миндалевидного глаза
+        const dx = (x - cx) / eyeWidth;
+        const dy = (y - cy) / (eyeHeight || 0.001);
+
+        // Формула контура век
+        const lidCurve = Math.cos(dx * Math.PI * 0.5);
+        
+        if (Math.abs(dx) <= 1 && Math.abs(dy) <= lidCurve && eyeHeight > 0.5) {
+          // Внутри глаза (учитываем пропорции символов 1:2)
+          const distToPupil = Math.hypot((x - pupilX) * 0.55, y - pupilY);
+          let brightness = 0.25; // Белок глаза
+
+          if (distToPupil < pupilRadius) {
+            // Зрачок (пустота или темный центр)
+            brightness = 0.05;
+          } else if (distToPupil < irisRadius) {
+            // Радужка с текстурой лучей
+            const angle = Math.atan2(y - pupilY, (x - pupilX) * 0.55);
+            const rays = Math.sin(angle * 16) * 0.15;
+            brightness = 0.75 + rays;
+          }
+
+          // Блик на глазу
+          const distToHighlight = Math.hypot((x - (pupilX - irisRadius * 0.4)) * 0.55, y - (pupilY - irisRadius * 0.3));
+          if (distToHighlight < pupilRadius * 0.55) {
+            brightness = 1.0;
+          }
+
+          // Тень от верхнего века
+          const lidDist = lidCurve - Math.abs(dy);
+          if (lidDist < 0.18) {
+            brightness *= (lidDist / 0.18);
+          }
+
+          brightness = Math.max(0, Math.min(0.99, brightness));
+          const charIndex = Math.floor(brightness * config.chars.length);
+          output += config.chars[charIndex];
+        } else {
+          // Внешний контур века (ресницы/обводка)
+          if (Math.abs(dx) <= 1.03 && Math.abs(Math.abs(dy) - lidCurve) < 0.08 && eyeHeight <= 0.5) {
+            output += '-';
+          } else {
+            output += ' ';
+          }
+        }
+      }
+      output += '\n';
+    }
+
+    canvas.textContent = output;
+    requestAnimationFrame(render);
+  }
+
+  render();
+</script>
+</body>
+</html>
